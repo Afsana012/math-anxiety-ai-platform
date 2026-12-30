@@ -1,0 +1,5 @@
+# ML phase-er jonno; ekhon install korar dorkar nei
+pandas
+scikit-learn
+xgboost
+shap
