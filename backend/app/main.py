@@ -1,11 +1,13 @@
 import json
 import os
+import re
+import time
 from datetime import datetime, timezone
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field
-from sqlalchemy import text
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session as DbSession
 
 from .database import Base, engine, get_db
@@ -67,13 +69,39 @@ EDUCATIONAL_NOTE = (
 
 
 # ---------- schemas ----------
+CLASS_LEVELS = {f"Class {level}" for level in range(8, 13)}
+EMAIL_PATTERN = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+
+
 class RegisterIn(BaseModel):
-    name: str
-    email: str
-    password: str = Field(min_length=6)
+    name: str = Field(max_length=120)
+    email: str = Field(max_length=254)
+    password: str = Field(min_length=8, max_length=128)
     role: str = "student"
     academic_level: str | None = None  # e.g. "Class 9"
-    institution: str | None = None
+    institution: str | None = Field(default=None, max_length=160)
+
+    @field_validator("name")
+    @classmethod
+    def name_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Name cannot be empty")
+        return value.strip()
+
+    @field_validator("email")
+    @classmethod
+    def normalise_email(cls, value: str) -> str:
+        value = value.strip().lower()
+        if not EMAIL_PATTERN.fullmatch(value):
+            raise ValueError("Enter a valid email address")
+        return value
+
+    @field_validator("academic_level")
+    @classmethod
+    def known_class(cls, value: str | None) -> str | None:
+        if value is not None and value not in CLASS_LEVELS:
+            raise ValueError("Class must be between 8 and 12")
+        return value
 
 
 class LoginIn(BaseModel):
@@ -188,7 +216,7 @@ def register(body: RegisterIn, db: DbSession = Depends(get_db)):
         )
     if body.role not in ("student", "teacher"):
         raise HTTPException(400, "Invalid role")
-    if db.query(User).filter(User.email == body.email).first():
+    if db.query(User).filter(func.lower(User.email) == body.email).first():
         raise HTTPException(400, "Email already registered")
     user = User(
         name=body.name,
@@ -204,11 +232,28 @@ def register(body: RegisterIn, db: DbSession = Depends(get_db)):
     return user
 
 
+# Failed-login throttle. In memory, so per process and reset on restart.
+MAX_FAILED_LOGINS = 5
+LOCKOUT_SECONDS = 15 * 60
+failed_logins: dict[tuple[str, str], list[float]] = {}
+
+
 @app.post("/api/v1/auth/login")
-def login(body: LoginIn, db: DbSession = Depends(get_db)):
-    user = db.query(User).filter(User.email == body.email).first()
+def login(body: LoginIn, request: Request, db: DbSession = Depends(get_db)):
+    email = body.email.strip().lower()
+    key = (request.client.host if request.client else "", email)
+    now = time.monotonic()
+    recent = [t for t in failed_logins.get(key, []) if now - t < LOCKOUT_SECONDS]
+    if len(recent) >= MAX_FAILED_LOGINS:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many failed attempts. Please try again in 15 minutes.",
+        )
+    user = db.query(User).filter(func.lower(User.email) == email).first()
     if user is None or not verify_password(body.password, user.password_hash):
+        failed_logins[key] = recent + [now]
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid credentials")
+    failed_logins.pop(key, None)
     return {"access_token": create_access_token(user.id, user.role), "token_type": "bearer"}
 
 

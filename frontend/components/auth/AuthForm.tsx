@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { apiFetch, clearToken, setToken, type UserOut } from "@/lib/api";
+import { apiFetch, clearToken, errorMessage, setToken, type UserOut } from "@/lib/api";
 
 export type AuthRole = "student" | "teacher" | "admin";
 export type AuthMode = "login" | "register";
@@ -74,7 +74,7 @@ export default function AuthForm({
         });
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
-          setError(data.detail || "Registration failed. This email may already be registered.");
+          setError(errorMessage(data, "Registration failed. Please try again."));
           return;
         }
         setPassword("");
@@ -87,7 +87,9 @@ export default function AuthForm({
         body: JSON.stringify({ email, password }),
       });
       if (!res.ok) {
-        setError("Invalid email or password.");
+        setError(res.status === 429
+          ? "Too many failed attempts. Please try again in 15 minutes."
+          : "Invalid email or password.");
         return;
       }
 
@@ -152,7 +154,9 @@ export default function AuthForm({
           <label htmlFor="auth-email">Email</label>
           <input id="auth-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
           <label htmlFor="auth-password">Password</label>
-          <input id="auth-password" type="password" autoComplete={isRegister ? "new-password" : "current-password"} required minLength={isRegister ? 6 : undefined} value={password} onChange={(e) => setPassword(e.target.value)} />
+          <input id="auth-password" type="password" autoComplete={isRegister ? "new-password" : "current-password"} required minLength={isRegister ? 8 : undefined} value={password} onChange={(e) => setPassword(e.target.value)} />
+
+          {isRegister && <small className="profile-field-hint">At least 8 characters.</small>}
 
           {isRegister && role === "student" && (
             <>

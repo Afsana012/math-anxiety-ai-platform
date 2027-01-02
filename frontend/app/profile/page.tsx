@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { apiFetch, clearToken, getToken, notifyAuthChanged, type UserOut } from "@/lib/api";
+import { apiFetch, clearToken, errorMessage, getToken, notifyAuthChanged, type UserOut } from "@/lib/api";
 
 const CLASSES = ["Class 8", "Class 9", "Class 10", "Class 11", "Class 12"];
 
@@ -69,7 +69,7 @@ export default function ProfilePage() {
       });
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
-        setError(data.detail || "Could not save your profile.");
+        setError(errorMessage(data, "Could not save your profile."));
         return;
       }
 

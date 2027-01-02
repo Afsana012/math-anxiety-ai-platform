@@ -35,6 +35,16 @@ export async function apiFetch(path: string, options: RequestInit = {}) {
   return res;
 }
 
+// FastAPI sends `detail` as a string, or as a list for validation (422) errors.
+export function errorMessage(data: any, fallback: string): string {
+  const detail = data?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail) && detail.length) {
+    return detail.map((d) => String(d.msg ?? "").replace(/^Value error, /, "")).join(". ");
+  }
+  return fallback;
+}
+
 export interface UserOut {
   id: string;
   name: string;

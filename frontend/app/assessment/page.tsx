@@ -20,6 +20,7 @@ export default function AssessmentPage() {
   const [mode, setMode] = useState("timed");
   const [webcamConsent, setWebcamConsent] = useState(false);
   const [error, setError] = useState("");
+  const [allowed, setAllowed] = useState(false);
 
   // questionnaire
   const [items, setItems] = useState<QItem[]>([]);
@@ -42,6 +43,18 @@ export default function AssessmentPage() {
   const [correctTrials, setCorrectTrials] = useState(0);
   const [maxSpan, setMaxSpan] = useState(0);
   const TRIALS = 3;
+
+  // Only signed-in students may open this page
+  useEffect(() => {
+    apiFetch("/api/v1/users/me")
+      .then(async (res) => {
+        if (!res.ok) { router.replace("/student/login"); return; }
+        const me = await res.json();
+        if (me.role !== "student") { router.replace(me.role === "admin" ? "/admin" : "/teacher"); return; }
+        setAllowed(true);
+      })
+      .catch(() => setError("Could not connect to the server. Please try again."));
+  }, [router]);
 
   useEffect(() => {
     if (step !== "test") return;
@@ -137,6 +150,8 @@ export default function AssessmentPage() {
       setStep("done");
     }
   }
+
+  if (!allowed) return <p>{error || "Loading..."}</p>;
 
   if (step === "start") return (
     <div style={{ maxWidth: 520 }}>
