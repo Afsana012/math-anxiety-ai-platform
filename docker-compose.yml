@@ -1,11 +1,59 @@
+# Full-stack deployment: PostgreSQL + FastAPI backend + Next.js frontend.
+# Usage:
+#   Copy .env.example to .env and set all required values before starting.
+#   docker compose up --build
+#   docker compose exec backend python create_admin.py
+#   docker compose exec backend python seed.py
+# Frontend: http://localhost:3000   API docs: http://localhost:8000/docs
 services:
   db:
-    image: postgres:17
+    image: postgres:16
     environment:
-      POSTGRES_DB: mathanxiety
-      POSTGRES_USER: mathanxiety
-      POSTGRES_PASSWORD: dev-only-password
-    ports: ["127.0.0.1:5432:5432"]
-    volumes: [pgdata:/var/lib/postgresql/data]
+      POSTGRES_DB: math_anxiety
+      POSTGRES_USER: mathapp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "mathapp", "-d", "math_anxiety"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://mathapp:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/math_anxiety
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:?Set CORS_ORIGINS in .env}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?Set NEXT_PUBLIC_API_URL in .env}
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+
 volumes:
   pgdata:
